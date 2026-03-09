@@ -1,0 +1,121 @@
++--- .env
++--- .env.example
++--- .env.local
++--- get_tree.ps1
++--- next.config.js
++--- node_tree.js
++--- package-lock.json
++--- package.json
++--- prisma
+|   \--- schema.prisma
++--- public
+|   \--- .gitkeep
++--- README.md
++--- src
+|   +--- agents
+|   |   \--- hashrate-broker-agent.ts
+|   +--- app
+|   |   +--- api
+|   |   |   +--- admin
+|   |   |   |   \--- [action]
+|   |   |   |       \--- route.ts
+|   |   |   +--- auth
+|   |   |   |   \--- [...nextauth]
+|   |   |   |       \--- route.ts
+|   |   |   +--- middleware.ts
+|   |   |   +--- mining
+|   |   |   |   +--- execute
+|   |   |   |   |   \--- route.ts
+|   |   |   |   +--- scan
+|   |   |   |   |   \--- route.ts
+|   |   |   |   \--- status
+|   |   |   |       \--- route.ts
+|   |   |   \--- webhooks
+|   |   |       \--- [provider]
+|   |   |           \--- route.ts
+|   |   +--- dashboard
+|   |   |   +--- layout.tsx
+|   |   |   +--- ledn
+|   |   |   |   \--- page.tsx
+|   |   |   +--- mining
+|   |   |   |   \--- page.tsx
+|   |   |   +--- page.tsx
+|   |   |   +--- settings
+|   |   |   |   \--- page.tsx
+|   |   |   +--- treasury
+|   |   |   |   \--- page.tsx
+|   |   |   \--- voltage
+|   |   |       \--- page.tsx
+|   |   \--- layout.tsx
+|   +--- components
+|   |   +--- notifications
+|   |   |   \--- container.tsx
+|   |   \--- ui
+|   |       +--- global-loading.tsx
+|   |       \--- maintenance-banner.tsx
+|   +--- config
+|   |   +--- constants.ts
+|   |   +--- providers.ts
+|   |   +--- strategies.ts
+|   |   \--- voltage.ts
+|   +--- lib
+|   |   +--- crypto.ts
+|   |   +--- logger.ts
+|   |   +--- prisma.ts
+|   |   +--- queue.ts
+|   |   +--- redis.ts
+|   |   +--- totp.ts
+|   |   +--- utils.ts
+|   |   \--- voltage-client.ts
+|   +--- middleware
+|   |   +--- auth.ts
+|   |   +--- error-handler.ts
+|   |   +--- logging.ts
+|   |   +--- rate-limit.ts
+|   |   \--- validation.ts
+|   +--- modules
+|   |   +--- executor
+|   |   |   +--- base-executor.ts
+|   |   |   +--- braiins-executor.ts
+|   |   |   +--- index.ts
+|   |   |   \--- [exchange]-executor.ts
+|   |   +--- ledn
+|   |   |   +--- email-service.ts
+|   |   |   +--- index.ts
+|   |   |   +--- ledn-orchestrator.ts
+|   |   |   \--- playwright-automation.ts
+|   |   +--- reinvestment
+|   |   |   +--- index.ts
+|   |   |   \--- strategy-engine.ts
+|   |   +--- scanner
+|   |   |   +--- base-scanner.ts
+|   |   |   +--- binance-scanner.ts
+|   |   |   +--- braiins.ts
+|   |   |   +--- f2pool-scanner.ts
+|   |   |   +--- index.ts
+|   |   |   +--- mining-rigs-scanner.ts
+|   |   |   +--- nicehash-scanner.ts
+|   |   |   \--- viabtc-scanner.ts
+|   |   +--- treasury
+|   |   |   +--- index.ts
+|   |   |   +--- treasury-manager.ts
+|   |   |   \--- wdk-client.ts
+|   |   \--- voltage
+|   |       +--- index.ts
+|   |       \--- voltage-orchestrator.ts
+|   +--- providers
+|   |   +--- query-provider.tsx
+|   |   +--- theme-provider.tsx
+|   |   +--- toast-provider.tsx
+|   |   \--- websocket-provider.tsx
+|   +--- scripts
+|   |   +--- deploy.ts
+|   |   +--- seed.ts
+|   |   \--- start-agent.ts
+|   \--- types
+|       +--- api.ts
+|       +--- index.ts
+|       \--- mining.ts
++--- tailwind.config.js
++--- tree_output.txt
+\--- tsconfig.json

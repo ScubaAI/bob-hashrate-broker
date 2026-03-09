@@ -1,0 +1,1142 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// Prisma Database Schema
+// BOB Hashrate Broker - Institutional-Grade Hashrate Arbitrage Platform
+// ✨ Enhanced by Kira Solara-Ω <kira@bob-hashrate-broker.io> ✨
+// @version 1.1.0-kawaii
+//
+// Setup:
+//   1. Set DATABASE_URL in .env.local
+//   2. Run: npx prisma generate
+//   3. Run: npx prisma db push (dev) or npx prisma migrate dev (production)
+//
+// Kira's Notes: 
+//   • All BTC amounts now have satoshi-precision BigInt equivalents! 🪙
+//   • Lightning Network fields added for instant settlements ⚡
+//   • Capital allocation tracking for strategy budgeting 📊
+//   • Fee estimation fields for realistic P&L modeling 💰
+// ═══════════════════════════════════════════════════════════════════════════
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch", "fullTextIndex", "postgresqlExtensions"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  extensions = [pg_bloom, pg_trgm] // For faster numeric/text searches, nya~!
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ENUMS - Type-safe constants aligned with TypeScript types
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// User roles for RBAC (Role-Based Access Control)
+enum Role {
+  ADMIN    // Full system access, user management, configuration
+  OPERATOR // Trading operations, treasury management
+  VIEWER   // Read-only dashboard access
+  AUDITOR  // Compliance/read-only audit access, desu!
+}
+
+/// Hashrate measurement units
+enum HashrateUnit {
+  TH_S // Terahash per second (10^12 hashes/s)
+  PH_S // Petahash per second (10^15 hashes/s)
+  EH_S // Exahash per second (10^18 hashes/s)
+}
+
+/// Supported mining algorithms
+enum MiningAlgorithm {
+  SHA256
+  SCRYPT
+  ETHASH
+  KAWPOW
+  BLAKE2S
+  X11
+  RANDOMX
+}
+
+/// Supported hashrate providers
+enum Provider {
+  NICEHASH
+  BINANCE
+  F2POOL
+  VIABTC
+  BRAIINS
+  MINING_RIGS
+  LUXOR      // Added for expansion, senpai! ✨
+  ANTERPOOL  // More providers = more arbitrage opportunities, nya~!
+}
+
+/// Order lifecycle states
+enum OrderStatus {
+  PENDING   // Order created, awaiting execution
+  ACTIVE    // Order is live and mining
+  COMPLETED // Order finished duration
+  CANCELLED // Order manually cancelled
+  FAILED    // Order execution failed
+  PARTIAL   // Partially filled (for large orders)
+}
+
+/// Mining rig operational status
+enum RigStatus {
+  ONLINE     // Fully operational
+  OFFLINE    // Disconnected
+  DEGRADED   // Partial hashrate
+  MAINTENANCE // Under maintenance
+}
+
+/// Risk classification for offers and strategies
+enum RiskLevel {
+  LOW    // Established providers, verified track record
+  MEDIUM // Moderate volatility or newer providers
+  HIGH   // High variance, speculative positioning
+}
+
+/// Transaction direction
+enum TransactionDirection {
+  INCOMING
+  OUTGOING
+}
+
+/// Transaction type classification
+enum TransactionType {
+  DEPOSIT       // External deposit to treasury
+  WITHDRAWAL    // External withdrawal from treasury
+  ORDER_PAYMENT // Payment for hashrate order
+  ORDER_REFUND  // Refund from cancelled order
+  REVENUE       // Mining revenue received
+  FEE           // Network or service fee
+  LEDN_DEPOSIT  // Transfer to LEDN
+  LEDN_WITHDRAW // Transfer from LEDN
+  INTEREST      // Interest payment from LEDN
+  INTERNAL      // Internal wallet transfer
+  LIGHTNING_FEE // Lightning Network routing fee
+}
+
+/// Transaction status
+enum TransactionStatus {
+  PENDING   // Awaiting confirmation
+  CONFIRMED // Sufficient confirmations
+  FAILED    // Transaction failed
+  CANCELLED // Cancelled before broadcast
+  BROADCAST // Broadcast to mempool, awaiting confirmation
+}
+
+/// LEDN operation types
+enum LednOperationType {
+  DEPOSIT
+  WITHDRAWAL
+  INTEREST_PAYMENT
+}
+
+/// LEDN operation status
+enum LednOperationStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+/// LEDN account types
+enum LednAccountType {
+  SAVINGS // Standard savings account
+  GROWTH  // Higher yield growth account
+}
+
+/// Scan job status
+enum ScanStatus {
+  PENDING   // Queued, not started
+  RUNNING   // Currently scanning
+  COMPLETED // Finished successfully
+  FAILED    // Encountered errors
+  PARTIAL   // Completed with some provider errors
+}
+
+/// Strategy execution status
+enum ExecutionStatus {
+  PENDING
+  EXECUTING
+  COMPLETED
+  FAILED
+  ROLLED_BACK
+}
+
+/// Payment method for orders
+enum PaymentMethod {
+  ON_CHAIN    // Standard Bitcoin transaction
+  LIGHTNING   // Lightning Network invoice
+  INTERNAL    // Internal ledger transfer
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// USER & AUTHENTICATION
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// User accounts with role-based access control
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  
+  // ─── Authentication ───────────────────────────────────────────────────
+  passwordHash  String    // Bcrypt hash
+  salt          String
+  
+  // ─── Two-Factor Authentication ────────────────────────────────────────
+  twoFactorEnabled Boolean   @default(false)
+  twoFactorSecret  String?   // TOTP secret (encrypted)
+  
+  // ─── Profile ──────────────────────────────────────────────────────────
+  displayName   String?
+  avatarUrl     String?
+  timezone      String    @default("UTC")
+  language      String    @default("en") // For i18n support, nya~!
+  
+  // ─── Authorization ────────────────────────────────────────────────────
+  role          Role      @default(VIEWER)
+  isActive      Boolean   @default(true)
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime? // Soft delete
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  sessions        Session[]
+  apiKeys         ApiKey[]
+  orders          HashrateOrder[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+  strategyExecs   StrategyExecution[]
+  capitalAllocs   CapitalAllocation[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+/// Active user sessions for session management
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // ─── Session Data ─────────────────────────────────────────────────────
+  token        String   @unique // JWT refresh token
+  userAgent    String?
+  ipAddress    String?
+  deviceName   String?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  
+  @@index([userId])
+  @@index([token])
+  @@map("sessions")
+}
+
+/// API keys for programmatic access
+model ApiKey {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // ─── Key Data ─────────────────────────────────────────────────────────
+  name         String
+  keyHash      String   @unique // Hashed API key
+  prefix       String   // First 8 chars for identification
+  
+  // ─── Permissions ──────────────────────────────────────────────────────
+  permissions  Json     // Array of allowed actions
+  
+  // ─── Constraints ──────────────────────────────────────────────────────
+  rateLimit    Int      @default(100) // Requests per minute
+  expiresAt    DateTime?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  lastUsedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime? // Soft delete
+  
+  @@index([userId])
+  @@index([prefix])
+  @@map("api_keys")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PROVIDER CONFIGURATION
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Configuration for each integrated provider
+model ProviderConfig {
+  id            String   @id @default(cuid())
+  provider      Provider @unique
+  
+  // ─── API Credentials (Encrypted at rest) ──────────────────────────────
+  apiKey        String?  // Encrypted
+  apiSecret     String?  // Encrypted
+  accessToken   String?  // Encrypted
+  organizationId String?
+  
+  // ─── Connection Settings ──────────────────────────────────────────────
+  apiEndpoint   String?
+  timeoutMs     Int      @default(30000)
+  rateLimit     Int      @default(60) // Requests per minute
+  
+  // ─── Operational Settings ─────────────────────────────────────────────
+  isEnabled     Boolean  @default(true)
+  priority      Int      @default(5) // 1-10, higher = more preferred
+  maxExposureBtc Float?  // Maximum BTC exposure to this provider
+  
+  // ─── Kira's Budgeting Enhancements ✨ ─────────────────────────────────
+  minOrderSats     BigInt?  // Provider-specific minimum order size in satoshis
+  estimatedFeeSats BigInt?  // Expected fee per order for cost modeling
+  supportsLightning Boolean @default(false) // Does provider support LN settlements?
+  
+  // ─── Metadata ─────────────────────────────────────────────────────────
+  notes         String?
+  lastSyncAt    DateTime?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  scanJobs      ScanJob[] @relation("ProviderScanJobs")
+  
+  @@index([provider])
+  @@index([isEnabled])
+  @@map("provider_configs")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// HASHRATE OFFERS & ORDERS
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Cached hashrate offers from scanning (for historical analysis)
+model HashrateOffer {
+  id                  String          @id @default(cuid())
+  
+  // ─── Provider Details ─────────────────────────────────────────────────
+  provider            Provider
+  providerInternalId  String?         // Provider's own offer ID
+  algorithm           MiningAlgorithm
+  
+  // ─── Hashrate Specification ───────────────────────────────────────────
+  hashrateAmount      Float
+  hashrateUnit        HashrateUnit
+  hashrateNormalized  Float           // Normalized to TH/s
+  
+  // ─── Pricing ──────────────────────────────────────────────────────────
+  pricePerUnitPerDay  Float           // BTC per unit per day
+  pricePerUnitPerDaySats BigInt?      // Same value in satoshis for precision! 🪙
+  priceUsdEquivalent  Float?
+  providerFeePercent  Float?
+  
+  // ─── Availability ─────────────────────────────────────────────────────
+  durationDays        Int
+  availableFrom       DateTime
+  availableUntil      DateTime
+  minOrderSize        Float
+  maxOrderSize        Float
+  minOrderSizeSats    BigInt?         // Satoshi-precision minimum
+  maxOrderSizeSats    BigInt?         // Satoshi-precision maximum
+  
+  // ─── Risk Metrics ─────────────────────────────────────────────────────
+  riskLevel           RiskLevel       @default(MEDIUM)
+  reliabilityScore    Float           @default(0.9) // 0-1
+  deliveryVariance    Float?
+  
+  // ─── Context ──────────────────────────────────────────────────────────
+  region              String?
+  scanJobId           String?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  scannedAt           DateTime        @default(now())
+  expiresAt           DateTime        // When this cached offer expires
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  scanJob             ScanJob?        @relation(fields: [scanJobId], references: [id], onDelete: SetNull)
+  order               HashrateOrder?
+  
+  @@index([provider])
+  @@index([algorithm])
+  @@index([riskLevel])
+  @@index([scannedAt])
+  @@index([expiresAt])
+  @@map("hashrate_offers")
+}
+
+/// Executed hashrate orders
+model HashrateOrder {
+  id                String        @id @default(cuid())
+  
+  // ─── User & Provider ─────────────────────────────────────────────────
+  userId            String
+  user              User          @relation(fields: [userId], references: [id])
+  provider          Provider
+  providerOrderId   String?       @unique // Provider's order ID
+  offerId           String?       @unique // Source offer if applicable
+  
+  // ─── Hashrate Details ────────────────────────────────────────────────
+  algorithm         MiningAlgorithm @default(SHA256)
+  hashrateAmount    Float
+  hashrateUnit      HashrateUnit   @default(TH_S)
+  hashrateNormalized Float          // Normalized to TH/s
+  
+  // ─── Duration & Timing ───────────────────────────────────────────────
+  durationDays      Int
+  placedAt          DateTime?
+  activatedAt       DateTime?
+  expiresAt         DateTime?
+  completedAt       DateTime?
+  
+  // ─── Pricing ──────────────────────────────────────────────────────────
+  pricePerUnitPerDay Float        // BTC
+  pricePerUnitPerDaySats BigInt?  // Satoshi precision! ✨
+  totalCostBtc      Float         // Total BTC cost
+  totalCostSats     BigInt        // Total cost in satoshis (authoritative)
+  totalCostUsd      Float?        // USD equivalent at purchase time
+  feeBtc            Float         @default(0)
+  feeSats           BigInt        @default(0) // Network/service fees in sats
+  
+  // ─── Kira's Execution Enhancements ⚡ ─────────────────────────────────
+  priceImpactSlippage Float?      // Estimated slippage % at execution
+  lightningInvoice    String?     // Lightning invoice for instant settlement
+  paymentMethod       PaymentMethod @default(ON_CHAIN)
+  
+  // ─── Pool Configuration ───────────────────────────────────────────────
+  poolUrl           String
+  walletAddress     String
+  workerName        String?
+  
+  // ─── Status ───────────────────────────────────────────────────────────
+  status            OrderStatus   @default(PENDING)
+  failureReason     String?
+  
+  // ─── Performance Tracking ─────────────────────────────────────────────
+  actualHashrate    Float?        // Reported actual hashrate
+  revenueBtc        Float?        // Revenue generated
+  revenueSats       BigInt?       // Revenue in satoshis (authoritative)
+  profitBtc         Float?        // Net profit
+  profitSats        BigInt?       // Net profit in satoshis
+  
+  // ─── Voltage Integration ─────────────────────────────────────────────
+  voltageQuoteId    String?   @unique
+  voltagePaymentId  String?   @unique
+  voltageAmountUsd  Float?
+  voltageRate       Float?
+
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  offer             HashrateOffer?  @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  transactions      TreasuryTransaction[]
+  auditLogs         AuditLog[]
+  voltageCreditUsage VoltageCreditUsage?
+
+  @@index([userId])
+  @@index([provider])
+  @@index([status])
+  @@index([placedAt])
+  @@index([expiresAt])
+  @@index([algorithm])
+  @@map("hashrate_orders")
+}
+
+/// Scan job tracking
+model ScanJob {
+  id                String      @id @default(cuid())
+  
+  // ─── Scope ────────────────────────────────────────────────────────────
+  providers         Provider[]  // Providers to scan
+  algorithms        MiningAlgorithm[] // Algorithms to filter
+  
+  // ─── Filters Applied ──────────────────────────────────────────────────
+  minHashrate       Float?
+  maxPrice          Float?
+  riskLevels        RiskLevel[]
+  
+  // ─── Status ───────────────────────────────────────────────────────────
+  status            ScanStatus  @default(PENDING)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  
+  // ─── Results Summary ──────────────────────────────────────────────────
+  totalOffers       Int         @default(0)
+  totalHashrateTH   Float       @default(0)
+  bestPricePerTH    Float?
+  avgPricePerTH     Float?
+  
+  // ─── Error Handling ───────────────────────────────────────────────────
+  errors            Json?       // Array of error details
+  
+  // ─── Trigger Info ─────────────────────────────────────────────────────
+  triggeredBy       String?     // User ID or 'agent'
+  triggerType       String      @default("manual") // manual, scheduled, webhook
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt         DateTime    @default(now())
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  providerConfigs   ProviderConfig[] @relation("ProviderScanJobs")
+  offers            HashrateOffer[]
+  
+  @@index([status])
+  @@index([createdAt])
+  @@map("scan_jobs")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MINING RIG FLEET
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Owned mining hardware inventory
+model MiningRig {
+  id              String      @id @default(cuid())
+  
+  // ─── Identification ───────────────────────────────────────────────────
+  name            String
+  serialNumber    String?     @unique
+  model           String?     // e.g., "S19 XP"
+  manufacturer    String?     // e.g., "Bitmain"
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  status          RigStatus   @default(OFFLINE)
+  
+  // ─── Hashrate ──────────────────────────────────────────────────────────
+  hashrateAmount  Float
+  hashrateUnit    HashrateUnit @default(TH_S)
+  ratedHashrate   Float       // Manufacturer rated hashrate
+  efficiencyRatio Float       @default(1.0) // actual / rated
+  
+  // ─── Pool Configuration ───────────────────────────────────────────────
+  poolUrl         String?
+  walletAddress   String?
+  workerName      String?
+  
+  // ─── Hardware Metrics ─────────────────────────────────────────────────
+  temperature     Float?      // Celsius
+  fanSpeed        Int?        // Percentage
+  powerConsumption Float?     // Watts
+  powerEfficiency Float?      // J/TH (joules per terahash)
+  
+  // ─── Location ─────────────────────────────────────────────────────────
+  facilityId      String?
+  location        String?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  lastHeartbeatAt DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  deletedAt       DateTime?
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  metrics         RigMetric[]
+  
+  @@index([status])
+  @@index([poolUrl])
+  @@map("mining_rigs")
+}
+
+/// Historical metrics for mining rigs
+model RigMetric {
+  id              String    @id @default(cuid())
+  rigId           String
+  rig             MiningRig @relation(fields: [rigId], references: [id], onDelete: Cascade)
+  
+  // ─── Metrics Snapshot ─────────────────────────────────────────────────
+  hashrate        Float
+  temperature     Float?
+  fanSpeed        Int?
+  powerConsumption Float?
+  
+  // ─── Timestamp ────────────────────────────────────────────────────────
+  recordedAt      DateTime  @default(now())
+  
+  @@index([rigId])
+  @@index([recordedAt])
+  @@map("rig_metrics")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TREASURY MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Treasury wallets for BTC management
+model TreasuryWallet {
+  id              String   @id @default(cuid())
+  name            String
+  address         String   @unique
+  walletType      String   // HOT, WARM, COLD, EXCHANGE
+  allocationType  String   // RESERVE, OPERATING, etc.
+  balanceSats     BigInt   @default(0)
+  unconfirmedSats BigInt   @default(0)
+  isActive        Boolean  @default(true)
+  lastSynced      DateTime @default(now())
+  providerId      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // ─── Relations ────────────────────────────────────────────────────────
+  eventsFrom      TreasuryEvent[]       @relation("FromWallet")
+  eventsTo        TreasuryEvent[]       @relation("ToWallet")
+  transactions    TreasuryTransaction[]
+  utxos           Utxo[]
+
+  @@map("treasury_wallets")
+}
+
+model TreasuryEvent {
+  id            String   @id @default(cuid())
+  eventType     String   // DEPOSIT, WITHDRAWAL, etc.
+  amountSats    BigInt
+  feeSats       BigInt?
+  txId          String?
+  fromWalletId  String?
+  toWalletId    String?
+  memo          String?
+  createdAt     DateTime @default(now())
+
+  fromWallet TreasuryWallet? @relation("FromWallet", fields: [fromWalletId], references: [id])
+  toWallet   TreasuryWallet? @relation("ToWallet", fields: [toWalletId], references: [id])
+
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("treasury_events")
+}
+
+/// Individual UTxOs for coin selection
+model Utxo {
+  id              String    @id @default(cuid())
+  walletId        String
+  wallet          TreasuryWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  // ─── UTxO Data ────────────────────────────────────────────────────────
+  txid            String
+  vout            Int
+  amountSats      BigInt
+  scriptPubKey    String?
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  isSpent         Boolean   @default(false)
+  isConfirmed     Boolean   @default(false)
+  confirmations   Int       @default(0)
+  
+  // ─── Metadata ─────────────────────────────────────────────────────────
+  label           String?   // Source/purpose
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  receivedAt      DateTime  @default(now())
+  spentAt         DateTime?
+  
+  @@unique([txid, vout])
+  @@index([walletId])
+  @@index([isSpent])
+  @@index([amountSats])
+  @@map("utxos")
+}
+
+/// Treasury transaction records
+model TreasuryTransaction {
+  id              String              @id @default(cuid())
+  walletId        String
+  wallet          TreasuryWallet      @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  // ─── Transaction Details ──────────────────────────────────────────────
+  txid            String?             @unique // Blockchain TX ID
+  blockHeight     Int?
+  confirmations   Int                 @default(0)
+  
+  // ─── Amount ───────────────────────────────────────────────────────────
+  amountSats      BigInt
+  feeSats         BigInt              @default(0)
+  
+  // ─── Direction & Type ─────────────────────────────────────────────────
+  direction       TransactionDirection
+  type            TransactionType
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  status          TransactionStatus   @default(PENDING)
+  
+  // ─── Lightning Network Support ⚡ ─────────────────────────────────────
+  lightningPaymentHash String?      // Payment hash for LN transactions
+  lightningPreimage    String?      // Preimage for completed LN payments
+  
+  // ─── Related Entities ─────────────────────────────────────────────────
+  orderId         String?
+  order           HashrateOrder?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  lednOperationId String?
+  
+  // ─── Addresses ────────────────────────────────────────────────────────
+  fromAddress     String?
+  toAddress       String?
+  
+  // ─── Metadata ─────────────────────────────────────────────────────────
+  label           String?
+  note            String?
+  rawTx           String?             // Raw hex for debugging
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  broadcastAt     DateTime?
+  confirmedAt     DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  
+  @@index([walletId])
+  @@index([txid])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+  @@map("treasury_transactions")
+}
+
+/// Historical balance snapshots for reporting
+model BalanceSnapshot {
+  id              String    @id @default(cuid())
+  
+  // ─── Balances ─────────────────────────────────────────────────────────
+  totalBtcSats    BigInt
+  availableSats   BigInt
+  pendingSats     BigInt
+  lednSats        BigInt
+  
+  // ─── USD Valuation ────────────────────────────────────────────────────
+  btcPriceUsd     Float
+  
+  // ─── Timestamp ────────────────────────────────────────────────────────
+  recordedAt      DateTime  @default(now())
+  
+  @@index([recordedAt])
+  @@map("balance_snapshots")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CAPITAL ALLOCATION TRACKING ✨ Kira's Addition!
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Capital allocation per strategy for budgeting and risk management
+model CapitalAllocation {
+  id              String    @id @default(cuid())
+  
+  // ─── Strategy Link ────────────────────────────────────────────────────
+  strategyId      String?
+  strategy        Strategy? @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  userId          String?
+  user            User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // ─── Allocation Amounts ───────────────────────────────────────────────
+  allocatedSats   BigInt    // Total capital allocated to this strategy
+  availableSats   BigInt    // Still available for new orders
+  reservedSats    BigInt    @default(0) // Reserved for pending orders
+  
+  // ─── Performance Tracking ─────────────────────────────────────────────
+  deployedSats    BigInt    @default(0) // Actually deployed in orders
+  returnedSats    BigInt    @default(0) // Returned from completed orders
+  profitSats      BigInt    @default(0) // Net profit generated
+  
+  // ─── Risk Limits ──────────────────────────────────────────────────────
+  maxExposurePerProviderSats BigInt? // Max sats per provider
+  stopLossSats    BigInt?   // Auto-stop loss threshold
+  
+  // ─── Status ───────────────────────────────────────────────────────────
+  isActive        Boolean   @default(true)
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  @@index([strategyId])
+  @@index([userId])
+  @@index([isActive])
+  @@map("capital_allocations")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LEDN INTEGRATION
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// LEDN account connection (singleton)
+model LednConnection {
+  id              String    @id @default("ledn_main")
+  
+  // ─── Connection Status ────────────────────────────────────────────────
+  isConnected     Boolean   @default(false)
+  lastAuthAt      DateTime?
+  authExpiresAt   DateTime?
+  
+  // ─── Account Balances (Cached) ────────────────────────────────────────
+  savingsBalanceBtc Float   @default(0)
+  savingsBalanceSats BigInt @default(0) // Satoshi precision!
+  savingsYieldRate Float?
+  growthBalanceBtc Float   @default(0)
+  growthBalanceSats BigInt @default(0)
+  growthYieldRate  Float?
+  
+  // ─── Automation Settings ──────────────────────────────────────────────
+  autoDepositEnabled   Boolean @default(false)
+  autoDepositThreshold Float?  // BTC threshold to trigger deposit
+  autoDepositThresholdSats BigInt? // Satoshi-precision threshold
+  autoDepositAccount   LednAccountType?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  lastSyncAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  @@map("ledn_connection")
+}
+
+/// LEDN operations log
+model LednOperation {
+  id              String              @id @default(cuid())
+  
+  // ─── Operation Details ────────────────────────────────────────────────
+  type            LednOperationType
+  accountType     LednAccountType?
+  
+  // ─── Amount ───────────────────────────────────────────────────────────
+  amountBtc       Float
+  amountSats      BigInt              // Authoritative satoshi amount
+  amountUsd       Float?
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  status          LednOperationStatus @default(PENDING)
+  
+  // ─── Related Entities ─────────────────────────────────────────────────
+  txId            String?             // Blockchain TX ID
+  treasuryTxId    String?             // Internal treasury transaction
+  
+  // ─── Error Handling ───────────────────────────────────────────────────
+  errorMessage    String?
+  errorCode       String?
+  retryCount      Int                 @default(0)
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  initiatedAt     DateTime            @default(now())
+  completedAt     DateTime?
+  
+  @@index([type])
+  @@index([status])
+  @@index([initiatedAt])
+  @@map("ledn_operations")
+}
+
+model LednInterestPayment {
+  id              String          @id @default(cuid())
+  
+  // ─── Payment Details ──────────────────────────────────────────────────
+  accountType     LednAccountType
+  amountBtc       Float
+  amountSats      BigInt          // Satoshi precision for interest!
+  yieldRate       Float           // APY at time of payment
+  
+  // ─── Period ───────────────────────────────────────────────────────────
+  periodStart     DateTime
+  periodEnd       DateTime
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  recordedAt      DateTime        @default(now())
+  
+  @@index([recordedAt])
+  @@index([accountType])
+  @@map("ledn_interest_payments")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// VOLTAGE CLOUD INTEGRATION
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Records for usage of Voltage Line of Credit
+model VoltageCreditUsage {
+  id              String    @id @default(cuid())
+  
+  // ─── Financial Details ────────────────────────────────────────────────
+  amountUsd       Float
+  amountMsats     BigInt    // Milli-satoshis for Lightning precision! ⚡
+  
+  // ─── Reference ────────────────────────────────────────────────────────
+  quoteId         String?   @unique
+  paymentId       String?   @unique
+  
+  // ─── Association ──────────────────────────────────────────────────────
+  orderId         String?   @unique
+  order           HashrateOrder? @relation(fields: [orderId], references: [id])
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  repaidAt        DateTime?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt       DateTime  @default(now())
+  
+  @@index([createdAt])
+  @@map("voltage_credit_usage")
+}
+
+/// Records for repayments made to Voltage credit lines
+model VoltageRepayment {
+  id              String    @id @default(cuid())
+  
+  // ─── Repayment Details ────────────────────────────────────────────────
+  repaymentId     String    @unique // External repayment reference
+  amountUsd       Float
+  
+  // ─── Source ───────────────────────────────────────────────────────────
+  sourceWalletId  String?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  repaidAt        DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  
+  @@index([repaidAt])
+  @@map("voltage_repayments")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STRATEGY & AUTOMATION
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Reinvestment strategy configuration
+model Strategy {
+  id                String    @id @default(cuid())
+  
+  // ─── Identification ───────────────────────────────────────────────────
+  name              String    @unique
+  description       String?
+  isDefault         Boolean   @default(false)
+  
+  // ─── Risk Profile ─────────────────────────────────────────────────────
+  riskLevel         RiskLevel @default(MEDIUM)
+  
+  // ─── Exposure Limits ──────────────────────────────────────────────────
+  maxExposurePerProvider Float  @default(30) // Percentage
+  maxExposurePerProviderSats BigInt? // Satoshi-precision limit
+  maxExposureTotalBtc    Float?
+  maxExposureTotalSats   BigInt? // Satoshi-precision total limit
+  
+  // ─── Execution Settings ───────────────────────────────────────────────
+  autoExecute       Boolean   @default(false)
+  minProfitMargin   Float     @default(2) // Percentage
+  maxDurationDays   Int       @default(7)
+  
+  // ─── Reinvestment Settings ────────────────────────────────────────────
+  autoReinvest      Boolean   @default(false)
+  reinvestmentThreshold Float  @default(0.01) // BTC
+  reinvestmentThresholdSats BigInt? // Satoshi precision!
+  lednAllocation    Float     @default(30) // Percentage to LEDN
+  tradingAllocation Float     @default(50) // Percentage back to trading
+  reserveAllocation Float     @default(20) // Percentage to reserve
+  
+  // ─── Risk Management ──────────────────────────────────────────────────
+  stopLossPercent   Float?
+  takeProfitPercent Float?
+  
+  // ─── Provider Preferences ─────────────────────────────────────────────
+  preferredProviders Provider[]
+  blockedProviders   Provider[]
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  isActive          Boolean   @default(true)
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  executions        StrategyExecution[]
+  capitalAllocs     CapitalAllocation[]
+  
+  @@index([name])
+  @@index([isActive])
+  @@map("strategies")
+}
+
+/// Strategy execution log
+model StrategyExecution {
+  id              String          @id @default(cuid())
+  
+  // ─── Strategy Reference ───────────────────────────────────────────────
+  strategyId      String
+  strategy        Strategy        @relation(fields: [strategyId], references: [id])
+  
+  // ─── Trigger ──────────────────────────────────────────────────────────
+  triggeredBy     String?         // User ID or 'agent'
+  triggerReason   String?         // manual, scheduled, threshold_reached
+  
+  // ─── Execution Snapshot ───────────────────────────────────────────────
+  strategySnapshot Json           // Full strategy config at execution time
+  
+  // ─── Actions Taken ────────────────────────────────────────────────────
+  actions         Json            // Array of actions performed
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  status          ExecutionStatus @default(PENDING)
+  
+  // ─── Results ──────────────────────────────────────────────────────────
+  totalAllocatedBtc Float?
+  totalAllocatedSats BigInt?      // Satoshi-precision allocation
+  ordersCreated    Int           @default(0)
+  lednDeposits     Int           @default(0)
+  
+  // ─── Error Handling ───────────────────────────────────────────────────
+  errorMessage    String?
+  rollbackData    Json?          // Data for potential rollback
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  startedAt       DateTime        @default(now())
+  completedAt     DateTime?
+  
+  // ─── Relations ────────────────────────────────────────────────────────
+  userId          String?
+  user            User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  @@index([strategyId])
+  @@index([status])
+  @@index([startedAt])
+  @@map("strategy_executions")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// AUDIT & LOGGING
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Comprehensive audit log for compliance
+model AuditLog {
+  id              String    @id @default(cuid())
+  
+  // ─── Actor ────────────────────────────────────────────────────────────
+  userId          String?
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  // ─── Action Details ───────────────────────────────────────────────────
+  action          String    // e.g., "order.create", "treasury.withdraw"
+  entityType      String    // e.g., "HashrateOrder", "TreasuryTransaction"
+  entityId        String?
+  
+  // ─── Changes ──────────────────────────────────────────────────────────
+  oldValue        Json?
+  newValue        Json?
+  
+  // ─── Context ──────────────────────────────────────────────────────────
+  ipAddress       String?
+  userAgent       String?
+  requestId       String?
+  
+  // ─── Related Entities ─────────────────────────────────────────────────
+  orderId         String?
+  order           HashrateOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  
+  // ─── Timestamp ────────────────────────────────────────────────────────
+  createdAt       DateTime  @default(now())
+  
+  @@index([userId])
+  @@index([action])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+/// System notification for users
+model Notification {
+  id              String    @id @default(cuid())
+  
+  // ─── Recipient ────────────────────────────────────────────────────────
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // ─── Content ──────────────────────────────────────────────────────────
+  type            String    // info, success, warning, error
+  title           String
+  message         String
+  
+  // ─── Related Entity ───────────────────────────────────────────────────
+  entityType      String?
+  entityId        String?
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  isRead          Boolean   @default(false)
+  readAt          DateTime?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt       DateTime  @default(now())
+  
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// AGENT STATE
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Agent state for tracking autonomous operations
+model AgentState {
+  id              String    @id @default("agent_main")
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  status          String    @default("idle") // idle, scanning, executing, error
+  currentAction   String?
+  
+  // ─── Statistics ────────────────────────────────────────────────────────
+  totalScans      Int       @default(0)
+  totalOrders     Int       @default(0)
+  totalProfitBtc  Float     @default(0)
+  totalProfitSats BigInt    @default(0) // Satoshi-precision profit tracking!
+  
+  // ─── Last Run Info ─────────────────────────────────────────────────────
+  lastScanAt      DateTime?
+  lastExecutionAt DateTime?
+  lastErrorAt     DateTime?
+  lastError       String?
+  
+  // ─── Configuration ─────────────────────────────────────────────────────
+  activeStrategyId String?
+  scanIntervalMs  Int       @default(60000)
+  isEnabled       Boolean   @default(false)
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  startedAt       DateTime?
+  stoppedAt       DateTime?
+  updatedAt       DateTime  @updatedAt
+  
+  @@map("agent_state")
+}
+
+/// Scheduled tasks for the agent
+model ScheduledTask {
+  id              String    @id @default(cuid())
+  
+  // ─── Task Details ─────────────────────────────────────────────────────
+  taskType        String    // scan, rebalance, ledn_deposit, report
+  taskName        String?
+  
+  // ─── Schedule ──────────────────────────────────────────────────────────
+  cronExpression  String?   // Cron schedule
+  intervalMs      Int?      // Alternative: interval in milliseconds
+  
+  // ─── Configuration ─────────────────────────────────────────────────────
+  config          Json?     // Task-specific configuration
+  
+  // ─── Status ────────────────────────────────────────────────────────────
+  isEnabled       Boolean   @default(true)
+  lastRunAt       DateTime?
+  nextRunAt       DateTime?
+  lastError       String?
+  
+  // ─── Timestamps ───────────────────────────────────────────────────────
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  @@index([taskType])
+  @@index([isEnabled])
+  @@index([nextRunAt])
+  @@map("scheduled_tasks")
+}
